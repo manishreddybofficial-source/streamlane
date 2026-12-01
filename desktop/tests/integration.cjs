@@ -9,6 +9,11 @@ const fixture='<!doctype html><title>Video fixture</title><style>video{width:640
  let app;
  try{
   app=await electron.launch({args:[path.join(__dirname,'..')],env:{...process.env,STREAMLANE_TEST:'1',STREAMLANE_TEST_PROFILE:profile},timeout:60000});
+  async function pageAt(match){
+    for(let i=0;i<200;i++){const p=app.windows().find(p=>!p.isClosed()&&match(p.url()));if(p)return p;await new Promise(r=>setTimeout(r,100));}
+    throw new Error('Expected page not attached: '+app.windows().map(p=>p.url()).join(', '));
+  }
+  const clickPlay=async locator=>{try{await locator.click();}catch(error){if(!/Target.*closed|page.*closed/.test(error.message))throw error;}};
   const shell=await app.firstWindow();await shell.waitForFunction(()=>!!window.streamlane);
   const state=()=>shell.evaluate(()=>window.streamlane.state());
   const command=(action,payload)=>shell.evaluate(([a,p])=>window.streamlane.call(a,p),[action,payload]);
@@ -16,10 +21,9 @@ const fixture='<!doctype html><title>Video fixture</title><style>video{width:640
   assert.equal((await state()).tabs[0].url,'streamlane://home');
   await shell.locator('#search').fill('example query');
   await shell.screenshot({path:path.join(__dirname,'../home-preview.png')});
-  const remotePromise=app.waitForEvent('window');
   await command('navigate',{url:origin});
   await shell.waitForFunction(async()=>((await window.streamlane.state()).tabs[0].title==='Browser fixture'));
-  const remote=await remotePromise;await remote.waitForURL(origin+'/');
+  let remote=await pageAt(url=>url===origin+'/');
   assert.equal(await remote.evaluate(()=>typeof window.streamlane),'undefined');
   assert.equal(await remote.evaluate(()=>typeof require),'undefined');
   await command('bookmark');assert.equal((await state()).bookmarks.length,1);
@@ -30,11 +34,11 @@ const fixture='<!doctype html><title>Video fixture</title><style>video{width:640
   await command('tab:new');assert.equal((await state()).tabs.length,2);
   await command('tab:select',{id:initial});
   await command('navigate',{url:origin+'/video'});
-  await remote.waitForURL(origin+'/video');const playerPromise=app.waitForEvent('window');await remote.locator('#play').click();
+  await remote.waitForURL(origin+'/video');await clickPlay(remote.locator('#play'));
   await shell.waitForFunction(async()=>((await window.streamlane.state()).tabs.some(t=>t.detached)),{},{timeout:15000});
   await shell.waitForFunction(async()=>((await window.streamlane.state()).tabs.find(t=>t.detached)?.media?.playing));
   let snap=await state();const id=snap.tabs.find(t=>t.detached).id;
-  const player=await playerPromise;await player.waitForURL(/player\.html$/);assert(player,'Detached player opened');
+  const player=await pageAt(url=>url.endsWith('/player.html'));assert(player,'Detached player opened');
   await player.waitForFunction(()=>!!window.streamlane);
   await command('media:control',{id,action:'volume',value:.4});
   await shell.waitForFunction(async id=>Math.abs((await window.streamlane.state()).tabs.find(t=>t.id===id).media.volume-.4)<.01,id);
@@ -46,15 +50,16 @@ const fixture='<!doctype html><title>Video fixture</title><style>video{width:640
   await shell.waitForFunction(async id=>(await window.streamlane.state()).tabs.find(t=>t.id===id).media.playing,id);
   await command('media:return',{id});
   await shell.waitForFunction(async id=>!(await window.streamlane.state()).tabs.find(t=>t.id===id).detached,id);
+  remote=await pageAt(url=>url===origin+'/video');
   assert.equal(await remote.evaluate(()=>document.querySelector('video').paused),false,'Returning keeps playback alive');
   assert.equal(await remote.evaluate(()=>document.querySelector('video').volume),.4,'Same media element survives');
   await command('navigate',{id,url:origin+'/embedded'});
   await remote.waitForURL(origin+'/embedded');
-  const embeddedWindow=app.waitForEvent('window');
   assert.equal(await remote.frameLocator('iframe').locator('body').evaluate(()=>typeof require),'undefined');
   assert.equal(await remote.frameLocator('iframe').locator('body').evaluate(()=>typeof process),'undefined');
-  await remote.frameLocator('iframe').locator('#play').click();
-  const embeddedPlayer=await embeddedWindow;await embeddedPlayer.waitForURL(/player\.html$/);
+  await clickPlay(remote.frameLocator('iframe').locator('#play'));
+  const embeddedPlayer=await pageAt(url=>url.endsWith('/player.html'));
+  remote=await pageAt(url=>url===origin+'/embedded');
   await remote.waitForFunction(()=>document.querySelector('iframe')?.hasAttribute('data-sl-video'));
   assert.equal(await remote.locator('iframe').evaluate(e=>getComputedStyle(e).position),'fixed','Embedded video fills player');
   await command('media:return',{id});
@@ -63,5 +68,5 @@ const fixture='<!doctype html><title>Video fixture</title><style>video{width:640
   await command('tab:close',{id});assert.equal((await state()).tabs.length,1);
   assert((await state()).history.some(h=>h.url===origin+'/video'));
   console.log('PASS: tabs, navigation, isolated web content, network blocking, bookmarks, history, automatic player, volume, speed, pause/resume, embedded video focus, and returning the same video.');
- }finally{if(app)await app.close();server.close();await fs.rm(profile,{recursive:true,force:true});}
+ }catch(error){console.error('Integration failure:',error);if(app)console.error('Attached pages:',app.windows().map(p=>p.url()));throw error;}finally{if(app)await app.close();server.close();await fs.rm(profile,{recursive:true,force:true});}
 })().catch(error=>{console.error(error);process.exitCode=1;});
