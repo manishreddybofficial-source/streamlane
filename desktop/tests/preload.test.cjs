@@ -14,3 +14,18 @@ test('YouTube document-start cleaner keeps streams and removes ad fields',async(
 test('disabled shields and unrelated sites do not modify JSON parsing',()=>{
  for(const c of [run(false),run(true,'example.com')])assert.equal(c.JSON.parse,JSON.parse);
 });
+
+test('cyclic player responses cannot overflow the cleaner',()=>{
+ const c=run(),response={adSlots:[1]};response.playerResponse=response;
+ c.window.ytInitialPlayerResponse=response;
+ assert.equal(response.adSlots,undefined);assert.equal(response.playerResponse,response);
+});
+test('YouTube handler does not combine conflicting list scriptlets',()=>{
+ const injected=[];
+ const context={window:{addEventListener(){}},location:{hostname:'www.youtube.com'},document:{addEventListener(){}},JSON:{parse:JSON.parse},Response:class{json(){return Promise.resolve({});}},setInterval(){},setTimeout(){},console};
+ context.require=()=>({ipcRenderer:{sendSync:()=>({active:true,scripts:['const JSONPath=1;','const JSONPath=2;']}),on(){}},contextBridge:{executeInMainWorld:({func})=>func()},webFrame:{executeJavaScript:s=>{injected.push(s);return Promise.resolve();}}});
+ vm.runInNewContext(source,context);assert.equal(injected.length,0);
+ context.location.hostname='example.com';
+ vm.runInNewContext(source,{...context});assert.equal(injected.length,2);
+ for(const script of injected)assert.doesNotThrow(()=>vm.runInNewContext(script,{}));
+});

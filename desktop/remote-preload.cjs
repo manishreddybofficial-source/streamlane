@@ -8,10 +8,11 @@ if(rules.active){
   // Only ad-specific fields are removed; stream and entitlement fields are preserved.
   if(/(^|\.)youtube(?:-nocookie)?\.com$/.test(location.hostname)) {
     contextBridge.executeInMainWorld({func:()=>{
-      const clean=(data)=>{
-        if(!data||typeof data!=='object')return data;
+      const clean=(data,seen=new WeakSet())=>{
+        if(!data||typeof data!=='object'||seen.has(data))return data;
+        seen.add(data);
         for(const key of ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams'])delete data[key];
-        if(data.playerResponse&&typeof data.playerResponse==='object')clean(data.playerResponse);
+        if(data.playerResponse&&typeof data.playerResponse==='object')clean(data.playerResponse,seen);
         return data;
       };
       let initial;
@@ -22,7 +23,10 @@ if(rules.active){
       Response.prototype.json=function(){return originalJson.call(this).then(clean);};
     }});
   }
-  for(const script of rules.scripts||[])void webFrame.executeJavaScript(script).catch(()=>{});
+  // Keep the YouTube document-start handler independent of list scriptlets.
+  // Scriptlets otherwise get their own lexical scope to prevent redeclarations.
+  if(!/(^|\.)youtube(?:-nocookie)?\.com$/.test(location.hostname))
+    for(const script of rules.scripts||[])void webFrame.executeJavaScript('(()=>{\n'+script+'\n})()').catch(()=>{});
 }
 let css;
 const styleParts=new Set();
