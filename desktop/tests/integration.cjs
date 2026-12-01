@@ -52,6 +52,8 @@ const fixture='<!doctype html><title>Video fixture</title><style>video{width:640
   await command('navigate',{id,url:origin+'/embedded'});
   await remote.waitForURL(origin+'/embedded');
   const embeddedWindow=app.waitForEvent('window');
+  assert.equal(await remote.frameLocator('iframe').locator('body').evaluate(()=>typeof require),'undefined');
+  assert.equal(await remote.frameLocator('iframe').locator('body').evaluate(()=>typeof process),'undefined');
   await remote.frameLocator('iframe').locator('#play').click();
   const embeddedPlayer=await embeddedWindow;await embeddedPlayer.waitForURL(/player\.html$/);
   await remote.waitForFunction(()=>document.querySelector('iframe')?.hasAttribute('data-sl-video'));

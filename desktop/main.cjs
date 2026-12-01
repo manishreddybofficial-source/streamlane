@@ -6,6 +6,9 @@ const {pathToFileURL}=require('node:url');
 const {randomUUID}=require('node:crypto');
 const {HOME,address,webURL,host,number,mediaCommand}=require('./core.cjs');
 const {Shields}=require('./shields.cjs');
+const {embedded}=require('./embedded.cjs');
+const frameCode=(action,value)=>'('+embedded.toString()+')('+JSON.stringify(action)+','+JSON.stringify(value??null)+')';
+app.enableSandbox();
 protocol.registerSchemesAsPrivileged([{scheme:'streamlane-media',privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}}]);
 if(process.env.STREAMLANE_TEST_PROFILE)app.setPath('userData',process.env.STREAMLANE_TEST_PROFILE);
 let win,profile,shield,webSession,activeId,saveTimer,stateTimer,quitting=false,panel=false;
@@ -71,7 +74,7 @@ function handleKeys(contents){
       e.preventDefault();const p=players.get(detached.id);
       if(k==='f')p.setFullScreen(!p.isFullScreen());
       else if(k==='escape')p.setFullScreen(false);
-      else detached.mediaFrame?.send('page:control',k===' '?{action:'toggle'}:k==='m'?{action:'mute'}:{action:'relative',value:k==='arrowleft'?-10:10});
+      else if(detached.mediaFrame)controlMedia(detached,k===' '?{action:'toggle'}:k==='m'?{action:'mute'}:{action:'relative',value:k==='arrowleft'?-10:10});
       return;
     }
     if(mod&&['l','t','w'].includes(k)){
@@ -165,14 +168,26 @@ function navigate(t,input){
 }
 function sendStage(t,enabled){
   try{
+    const frames=t.view.webContents.mainFrame.framesInSubtree;
     if(!enabled){
-      for(const frame of t.view.webContents.mainFrame.framesInSubtree)frame.send('page:stage',false);
+      t.view.webContents.mainFrame.send('page:stage',false);
+      for(const frame of frames)if(frame!==t.view.webContents.mainFrame)void frame.executeJavaScript(frameCode('unstage')).catch(()=>{});
       t.stageToken=null;return;
     }
     if(!t.stageToken)t.stageToken=randomUUID();
-    for(const frame of t.view.webContents.mainFrame.framesInSubtree)frame.send('page:stage-token',t.stageToken);
-    t.mediaFrame?.send('page:stage',{enabled:true,token:t.stageToken});
+    const token=t.stageToken;
+    t.view.webContents.mainFrame.send('page:stage-token',token);
+    const arms=frames.filter(frame=>frame!==t.view.webContents.mainFrame).map(frame=>frame.executeJavaScript(frameCode('arm',token)).catch(()=>{}));
+    void Promise.allSettled(arms).then(()=>{
+      if(t.stageToken!==token)return;
+      if(t.mediaFrame===t.view.webContents.mainFrame)t.mediaFrame.send('page:stage',{enabled:true,token});
+      else if(t.mediaFrame)void t.mediaFrame.executeJavaScript(frameCode('stage',token)).catch(()=>{});
+    }).catch(()=>{});
   }catch{}
+}
+function controlMedia(t,command){
+  if(t.mediaFrame===t.view.webContents.mainFrame)t.mediaFrame.send('page:control',command);
+  else void t.mediaFrame.executeJavaScript(frameCode('control',command),true).catch(()=>{});
 }
 async function detach(id){
   const t=tabs.get(id);if(!t?.view||!t.media?.present)throw new Error('Start a video on this page first.');
@@ -207,16 +222,32 @@ ipcMain.handle('page:cosmetics',(event,dom)=>{
   if(!dom.classes.every(x=>typeof x==='string')||!dom.ids.every(x=>typeof x==='string'))return {};
   const result=shield.cosmetics(url,dom);return {styles:result.styles};
 });
-ipcMain.on('page:media',(event,data)=>{
-  const t=pageTab(event);if(!t||!data||typeof data!=='object')return;
-  if(!data.present){if(t.mediaFrame!==event.senderFrame)return;}
-  else if(t.mediaFrame&&t.mediaFrame!==event.senderFrame&&t.media?.playing&&!data.started)return;
-  t.mediaFrame=event.senderFrame;
+function receiveMedia(t,frame,data){
+  if(!t||!data||typeof data!=='object')return;
+  if(!data.present){if(t.mediaFrame!==frame)return;}
+  else if(t.mediaFrame&&t.mediaFrame!==frame&&t.media?.playing&&!data.started)return;
+  t.mediaFrame=frame;
   t.media={present:!!data.present,playing:!!data.playing,current:number(data.current,0,1e9),duration:number(data.duration,0,1e9),volume:number(data.volume,0,1,1),rate:number(data.rate,.25,4,1),muted:!!data.muted,loop:!!data.loop};
   if(players.has(t.id))sendStage(t,true);
   if(data.started&&data.userActivated&&settings.autoPopout&&!t.suppressPopout&&t.id===activeId&&!players.has(t.id))void detach(t.id).catch(()=>{});
   sendState();
-});
+}
+ipcMain.on('page:media',(event,data)=>receiveMedia(pageTab(event),event.senderFrame,data));
+const polling=new Set();
+setInterval(()=>{
+  if(quitting)return;
+  for(const t of tabs.values()){
+    if(!t.view||t.view.webContents.isDestroyed()||(t.id!==activeId&&!players.has(t.id)))continue;
+    const main=t.view.webContents.mainFrame;
+    for(const frame of main.framesInSubtree.filter(f=>f!==main).slice(0,20)){
+      if(polling.has(frame))continue;
+      polling.add(frame);
+      void frame.executeJavaScript(frameCode('read')).then(data=>{
+        if(tabs.has(t.id))receiveMedia(t,frame,data);
+      }).catch(()=>{}).finally(()=>polling.delete(frame));
+    }
+  }
+},700).unref();
 ipcMain.handle('browser:command',async(event,action,payload={})=>{
   if(!trusted(event))throw new Error('Untrusted sender');
   try{
@@ -255,7 +286,7 @@ ipcMain.handle('browser:command',async(event,action,payload={})=>{
       case 'media:control':{
         const command=mediaCommand(payload.action,payload.value);
         if(!t?.mediaFrame)throw new Error('No video is available.');
-        t.mediaFrame.send('page:control',command);break;
+        controlMedia(t,command);break;
       }
       case 'media:top':{const p=players.get(t?.id);if(p)p.setAlwaysOnTop(!p.isAlwaysOnTop());break;}
       case 'media:fullscreen':{const p=players.get(t?.id);if(p)p.setFullScreen(!p.isFullScreen());break;}
