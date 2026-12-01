@@ -1,7 +1,7 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../remote-preload.cjs'),'utf8');
 function run(enabled=true,hostname='www.youtube.com'){
- const context={window:{},location:{hostname},document:{addEventListener(){}},JSON:{parse:JSON.parse},Response:class{json(){return Promise.resolve({adPlacements:[{}],videoDetails:{videoId:'abc'}});}},setInterval(){},setTimeout(){},console};
+ const context={window:{addEventListener(){}},location:{hostname},document:{addEventListener(){}},JSON:{parse:JSON.parse},Response:class{json(){return Promise.resolve({adPlacements:[{}],videoDetails:{videoId:'abc'}});}},setInterval(){},setTimeout(){},console};
  context.require=()=>({ipcRenderer:{sendSync:()=>({active:enabled,scripts:[]}),on(){}},contextBridge:{executeInMainWorld:({func})=>func()},webFrame:{executeJavaScript:()=>Promise.resolve()}});
  vm.runInNewContext(source,context);return context;
 }

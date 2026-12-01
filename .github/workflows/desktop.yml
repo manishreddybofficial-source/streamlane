@@ -32,6 +32,9 @@ jobs:
         run: npm run prepare:filters
       - name: Desktop integration tests
         run: npm run test:integration
+      - name: Observe live YouTube compatibility
+        continue-on-error: true
+        run: node tests/youtube-smoke.cjs
       - name: Package Windows installer and portable ZIP
         run: npm run dist:win
         env:
@@ -56,4 +59,5 @@ jobs:
           path: |
             desktop/home-preview.png
             desktop/package-lock.json
+            desktop/youtube-smoke.json
           retention-days: 14

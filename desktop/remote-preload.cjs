@@ -32,20 +32,20 @@ function applyStyles(text){
   if(!css){css=document.createElement('style');css.dataset.streamlane='shields';document.documentElement.append(css);}
   css.textContent=[...styleParts].join('\n');
 }
-let video=null,playerMode=false,stageStyle=null,lastPlaying=false,lastSent=0;
+let video=null,playerMode=false,stageStyle=null,lastPlaying=false,lastSent=0,stageToken=null;
 function selectVideo(){
   const videos=[...document.querySelectorAll('video')];
   return videos.filter(v=>v.readyState>0).sort((a,b)=>Number(b===video)-Number(a===video)||Number(!b.paused)-Number(!a.paused)||(b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight))[0]||null;
 }
-function paintStage(){
-  if(!playerMode||!video)return;
+function paintStage(target=video){
+  if(!playerMode||!target)return;
   for(const el of document.querySelectorAll('[data-sl-video],[data-sl-ancestor]')){el.removeAttribute('data-sl-video');el.removeAttribute('data-sl-ancestor');}
-  video.setAttribute('data-sl-video','');
-  let el=video.parentElement;
+  target.setAttribute('data-sl-video','');
+  let el=target.parentElement;
   while(el){el.setAttribute('data-sl-ancestor','');el=el.parentElement;}
   if(!stageStyle){
     stageStyle=document.createElement('style');document.documentElement.append(stageStyle);
-    stageStyle.textContent='html,body{background:#070b10!important;margin:0!important;overflow:hidden!important}body *{visibility:hidden!important} [data-sl-ancestor]{transform:none!important;contain:none!important;clip-path:none!important;filter:none!important;opacity:1!important;overflow:visible!important} video[data-sl-video]{visibility:visible!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;object-fit:contain!important;z-index:2147483647!important;background:#070b10!important}';
+    stageStyle.textContent='html,body{background:#070b10!important;margin:0!important;overflow:hidden!important}body *{visibility:hidden!important} [data-sl-ancestor]{transform:none!important;contain:none!important;clip-path:none!important;filter:none!important;opacity:1!important;overflow:visible!important} [data-sl-video]{visibility:visible!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;object-fit:contain!important;z-index:2147483647!important;background:#070b10!important}';
   }
 }
 function youtubeAds(){
@@ -72,10 +72,21 @@ function report(){
   ipcRenderer.send('page:media',{present:!!video,playing,current:video?.currentTime||0,duration:Number.isFinite(video?.duration)?video.duration:0,volume:video?.volume??1,muted:!!video?.muted,rate:video?.playbackRate||1,loop:!!video?.loop,title:document.title.slice(0,300),started:playing&&!lastPlaying&&visible&&!ad,userActivated:navigator.userActivation.hasBeenActive});
   lastPlaying=playing&&!ad;
 }
-ipcRenderer.on('page:stage',(_e,enabled)=>{
-  playerMode=!!enabled;
-  if(playerMode){video=selectVideo();paintStage();}
-  else {stageStyle?.remove();stageStyle=null;for(const el of document.querySelectorAll('[data-sl-video],[data-sl-ancestor]')){el.removeAttribute('data-sl-video');el.removeAttribute('data-sl-ancestor');}}
+ipcRenderer.on('page:stage-token',(_e,token)=>{stageToken=token;});
+window.addEventListener('message',event=>{
+  if(!stageToken||event.data?.streamlaneStage!==stageToken)return;
+  const frame=[...document.querySelectorAll('iframe')].find(el=>el.contentWindow===event.source);
+  if(!frame)return;
+  playerMode=true;paintStage(frame);
+  if(window.parent!==window)window.parent.postMessage({streamlaneStage:stageToken},'*');
+});
+ipcRenderer.on('page:stage',(_e,value)=>{
+  playerMode=!!value;
+  if(playerMode){
+    stageToken=value.token;video=selectVideo();paintStage();
+    if(window.parent!==window)window.parent.postMessage({streamlaneStage:stageToken},'*');
+  }
+  else {stageToken=null;stageStyle?.remove();stageStyle=null;for(const el of document.querySelectorAll('[data-sl-video],[data-sl-ancestor]')){el.removeAttribute('data-sl-video');el.removeAttribute('data-sl-ancestor');}}
 });
 ipcRenderer.on('page:control',(_e,command)=>{
   video=selectVideo();if(!video)return;

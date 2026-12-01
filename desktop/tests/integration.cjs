@@ -3,7 +3,7 @@ const { _electron:electron }=require('playwright');
 const http=require('node:http'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const fixture='<!doctype html><title>Video fixture</title><style>video{width:640px;height:360px}button{padding:20px}</style><button id="play">Play fixture</button><video controls></video><script>const canvas=document.createElement("canvas");canvas.width=640;canvas.height=360;const ctx=canvas.getContext("2d");setInterval(()=>{ctx.fillStyle="#245a64";ctx.fillRect(0,0,640,360);ctx.fillStyle="white";ctx.font="28px sans-serif";ctx.fillText("Streamlane player test",160,180)},40);const video=document.querySelector("video");video.srcObject=canvas.captureStream(25);document.querySelector("button").onclick=()=>video.play();</script>';
 (async()=>{
- const server=http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/html'});res.end(req.url==='/video'?fixture:'<!doctype html><title>Browser fixture</title><h1>Browsing works</h1><a href="/video">Video</a>');});
+ const server=http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/html'});res.end(req.url==='/video'?fixture:req.url==='/embedded'?'<!doctype html><title>Embedded fixture</title><h1>Host page</h1><iframe src="/video" style="width:700px;height:430px"></iframe>':'<!doctype html><title>Browser fixture</title><h1>Browsing works</h1><a href="/video">Video</a>');});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
  const profile=await fs.mkdtemp(path.join(os.tmpdir(),'streamlane-test-'));
  let app;
@@ -49,8 +49,18 @@ const fixture='<!doctype html><title>Video fixture</title><style>video{width:640
   await shell.waitForFunction(async id=>!(await window.streamlane.state()).tabs.find(t=>t.id===id).detached,id);
   assert.equal(await remote.evaluate(()=>document.querySelector('video').paused),false,'Returning keeps playback alive');
   assert.equal(await remote.evaluate(()=>document.querySelector('video').volume),.4,'Same media element survives');
+  await command('navigate',{id,url:origin+'/embedded'});
+  await remote.waitForURL(origin+'/embedded');
+  const embeddedWindow=app.waitForEvent('window');
+  await remote.frameLocator('iframe').locator('#play').click();
+  const embeddedPlayer=await embeddedWindow;await embeddedPlayer.waitForURL(/player\.html$/);
+  await remote.waitForFunction(()=>document.querySelector('iframe')?.hasAttribute('data-sl-video'));
+  assert.equal(await remote.locator('iframe').evaluate(e=>getComputedStyle(e).position),'fixed','Embedded video fills player');
+  await command('media:return',{id});
+  await remote.waitForFunction(()=>!document.querySelector('iframe')?.hasAttribute('data-sl-video'));
+  assert.equal(await remote.frameLocator('iframe').locator('video').evaluate(v=>v.paused),false);
   await command('tab:close',{id});assert.equal((await state()).tabs.length,1);
   assert((await state()).history.some(h=>h.url===origin+'/video'));
-  console.log('PASS: tabs, navigation, isolated web content, network blocking, bookmarks, history, automatic player, volume, speed, pause/resume, and returning the same video.');
+  console.log('PASS: tabs, navigation, isolated web content, network blocking, bookmarks, history, automatic player, volume, speed, pause/resume, embedded video focus, and returning the same video.');
  }finally{if(app)await app.close();server.close();await fs.rm(profile,{recursive:true,force:true});}
 })().catch(error=>{console.error(error);process.exitCode=1;});

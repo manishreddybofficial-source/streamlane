@@ -164,7 +164,15 @@ function navigate(t,input){
   panel=false;layout();save();sendState();
 }
 function sendStage(t,enabled){
-  try{t.mediaFrame?.send('page:stage',enabled);}catch{}
+  try{
+    if(!enabled){
+      for(const frame of t.view.webContents.mainFrame.framesInSubtree)frame.send('page:stage',false);
+      t.stageToken=null;return;
+    }
+    if(!t.stageToken)t.stageToken=randomUUID();
+    for(const frame of t.view.webContents.mainFrame.framesInSubtree)frame.send('page:stage-token',t.stageToken);
+    t.mediaFrame?.send('page:stage',{enabled:true,token:t.stageToken});
+  }catch{}
 }
 async function detach(id){
   const t=tabs.get(id);if(!t?.view||!t.media?.present)throw new Error('Start a video on this page first.');
@@ -202,7 +210,7 @@ ipcMain.handle('page:cosmetics',(event,dom)=>{
 ipcMain.on('page:media',(event,data)=>{
   const t=pageTab(event);if(!t||!data||typeof data!=='object')return;
   if(!data.present){if(t.mediaFrame!==event.senderFrame)return;}
-  else if(t.mediaFrame&&t.mediaFrame!==event.senderFrame&&t.media?.playing&&!data.playing)return;
+  else if(t.mediaFrame&&t.mediaFrame!==event.senderFrame&&t.media?.playing&&!data.started)return;
   t.mediaFrame=event.senderFrame;
   t.media={present:!!data.present,playing:!!data.playing,current:number(data.current,0,1e9),duration:number(data.duration,0,1e9),volume:number(data.volume,0,1,1),rate:number(data.rate,.25,4,1),muted:!!data.muted,loop:!!data.loop};
   if(players.has(t.id))sendStage(t,true);
