@@ -66,6 +66,14 @@ function handleKeys(contents){
   contents.on('before-input-event',(e,input)=>{
     if(input.type!=='keyDown')return;
     const mod=input.control||input.meta;const k=input.key.toLowerCase();
+    const detached=[...tabs.values()].find(t=>t.view?.webContents===contents&&players.has(t.id));
+    if(detached&&!mod&&!input.alt&&[' ','arrowleft','arrowright','f','m','escape'].includes(k)){
+      e.preventDefault();const p=players.get(detached.id);
+      if(k==='f')p.setFullScreen(!p.isFullScreen());
+      else if(k==='escape')p.setFullScreen(false);
+      else detached.mediaFrame?.send('page:control',k===' '?{action:'toggle'}:k==='m'?{action:'mute'}:{action:'relative',value:k==='arrowleft'?-10:10});
+      return;
+    }
     if(mod&&['l','t','w'].includes(k)){
       e.preventDefault();
       if(k==='l'){win.focus();win.webContents.send('browser:focus-address');}

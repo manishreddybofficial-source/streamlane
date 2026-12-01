@@ -20,6 +20,8 @@ jobs:
           node-version: '24'
       - name: Install desktop dependencies
         run: npm install --no-fund
+      - name: Audit packaged dependencies
+        run: npm audit --omit=dev --audit-level=high
       - name: Check source syntax
         shell: pwsh
         run: |

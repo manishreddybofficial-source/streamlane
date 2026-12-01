@@ -31,11 +31,11 @@ const fixture='<!doctype html><title>Video fixture</title><style>video{width:640
   await command('tab:new');assert.equal((await state()).tabs.length,2);
   await command('tab:select',{id:initial});
   await command('navigate',{url:origin+'/video'});
-  await remote.waitForURL(origin+'/video');await remote.locator('#play').click();
+  await remote.waitForURL(origin+'/video');const playerPromise=app.waitForEvent('window');await remote.locator('#play').click();
   await shell.waitForFunction(async()=>((await window.streamlane.state()).tabs.some(t=>t.detached)),{},{timeout:15000});
   await shell.waitForFunction(async()=>((await window.streamlane.state()).tabs.find(t=>t.detached)?.media?.playing));
   let snap=await state();const id=snap.tabs.find(t=>t.detached).id;
-  const player=app.windows().find(p=>p.url().endsWith('/player.html'));assert(player,'Detached player opened');
+  const player=await playerPromise;await player.waitForURL(/player\.html$/);assert(player,'Detached player opened');
   await player.waitForFunction(()=>!!window.streamlane);
   await command('media:control',{id,action:'volume',value:.4});
   await shell.waitForFunction(async id=>Math.abs((await window.streamlane.state()).tabs.find(t=>t.id===id).media.volume-.4)<.01,id);
