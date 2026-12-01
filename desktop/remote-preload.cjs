@@ -1,32 +1,15 @@
 'use strict';
-const {ipcRenderer,contextBridge,webFrame}=require('electron');
+const {ipcRenderer,webFrame}=require('electron');
 // No privileged functions are exposed to websites.
 let rules={active:false,styles:'',scripts:[]};
 try { rules=ipcRenderer.sendSync('page:rules'); } catch {}
 if(rules.active){
-  // Synchronous document-start response filtering for YouTube's player payloads.
-  // Only ad-specific fields are removed; stream and entitlement fields are preserved.
-  if(/(^|\.)youtube(?:-nocookie)?\.com$/.test(location.hostname)) {
-    contextBridge.executeInMainWorld({func:()=>{
-      const clean=(data,seen=new WeakSet())=>{
-        if(!data||typeof data!=='object'||seen.has(data))return data;
-        seen.add(data);
-        for(const key of ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams'])delete data[key];
-        if(data.playerResponse&&typeof data.playerResponse==='object')clean(data.playerResponse,seen);
-        return data;
-      };
-      let initial;
-      try {Object.defineProperty(window,'ytInitialPlayerResponse',{configurable:true,get:()=>initial,set:value=>{initial=clean(value);}});}catch{}
-      const originalParse=JSON.parse;
-      JSON.parse=function(text,reviver){return clean(originalParse.call(this,text,reviver));};
-      const originalJson=Response.prototype.json;
-      Response.prototype.json=function(){return originalJson.call(this).then(clean);};
-    }});
+  // The engine supplies one dependency-deduplicated bundle. A private scope and
+  // uBO's expected map prevent global declarations from colliding across rules.
+  for(const script of rules.scripts||[]){
+    void webFrame.executeJavaScript('(()=>{const scriptletGlobals=new Map();\n'+script+'\n})()')
+      .catch(error=>console.warn('Streamlane filter script:',error.message));
   }
-  // Keep the YouTube document-start handler independent of list scriptlets.
-  // Scriptlets otherwise get their own lexical scope to prevent redeclarations.
-  if(!/(^|\.)youtube(?:-nocookie)?\.com$/.test(location.hostname))
-    for(const script of rules.scripts||[])void webFrame.executeJavaScript('(()=>{\n'+script+'\n})()').catch(()=>{});
 }
 let css;
 const styleParts=new Set();
@@ -36,6 +19,58 @@ function applyStyles(text){
   if(!css){css=document.createElement('style');css.dataset.streamlane='shields';document.documentElement.append(css);}
   css.textContent=[...styleParts].join('\n');
 }
+
+// Evaluate adblock-rust's typed procedural selectors without evaluating strings as code.
+const proceduralHidden=new Set();
+function textMatch(value,pattern){
+  const regex=pattern.match(/^\/([\s\S]*)\/([gimsuy]*)$/);
+  if(regex){try{return new RegExp(regex[1],regex[2].replace('g','')).test(value);}catch{return false;}}
+  return value.includes(pattern.replace(/^["']|["']$/g,''));
+}
+function proceduralNodes(operators){
+  let nodes=[document];
+  for(const op of operators){
+    const arg=op.arg||'';
+    if(op.type==='css-selector')nodes=nodes.flatMap(node=>{
+      try{return [...node.querySelectorAll(/^\s*[>+~]/.test(arg)?':scope '+arg:arg)];}catch{return [];}
+    });
+    else if(op.type==='has-text')nodes=nodes.filter(n=>textMatch(n.textContent||'',arg));
+    else if(op.type==='min-text-length')nodes=nodes.filter(n=>(n.textContent||'').length>=Number(arg));
+    else if(op.type==='matches-path')nodes=textMatch(location.pathname+location.search,arg)?nodes:[];
+    else if(op.type==='matches-attr'){
+      const match=arg.match(/^([^=]+)(?:=(.*))?$/);nodes=nodes.filter(n=>match&&[...n.attributes||[]].some(a=>textMatch(a.name,match[1])&&(match[2]===undefined||textMatch(a.value,match[2]))));
+    }else if(op.type.startsWith('matches-css')){
+      const at=arg.indexOf(':');if(at<0)return [];
+      const pseudo=op.type==='matches-css-before'?'::before':op.type==='matches-css-after'?'::after':null;
+      nodes=nodes.filter(n=>n.nodeType===1&&textMatch(getComputedStyle(n,pseudo).getPropertyValue(arg.slice(0,at).trim()),arg.slice(at+1).trim()));
+    }else if(op.type==='upward'){
+      nodes=nodes.map(n=>{if(/^\d+$/.test(arg)){for(let i=0;i<Math.min(Number(arg),256)&&n;i++)n=n.parentElement;return n;}return n.parentElement?.closest(arg);}).filter(Boolean);
+    }else if(op.type==='xpath'){
+      nodes=nodes.flatMap(n=>{const out=[];try{const r=document.evaluate(arg,n,null,XPathResult.ORDERED_NODE_SNAPSHOT_TYPE,null);for(let i=0;i<Math.min(r.snapshotLength,500);i++){const e=r.snapshotItem(i);if(e.nodeType===1)out.push(e);}}catch{}return out;});
+    }else return [];
+    nodes=[...new Set(nodes)].slice(0,500);
+  }
+  return nodes.filter(n=>n.nodeType===1);
+}
+function applyProcedural(){
+  const hidden=new Set();
+  for(const text of rules.procedural||[]){
+    try{
+      const rule=JSON.parse(text),nodes=proceduralNodes(rule.selector||[]);
+      for(const node of nodes){
+        const action=rule.action;
+        if(!action){node.setAttribute('data-sl-procedural','');hidden.add(node);}
+        else if(action.type==='remove')node.remove();
+        else if(action.type==='style')node.style.cssText+=';'+action.arg;
+        else if(action.type==='remove-attr')node.removeAttribute(action.arg);
+        else if(action.type==='remove-class')node.classList.remove(action.arg);
+      }
+    }catch{}
+  }
+  for(const node of proceduralHidden)if(!hidden.has(node))node.removeAttribute('data-sl-procedural');
+  proceduralHidden.clear();for(const node of hidden)proceduralHidden.add(node);
+}
+
 let video=null,playerMode=false,stageStyle=null,lastPlaying=false,lastSent=0,stageToken=null;
 function selectVideo(){
   const videos=[...document.querySelectorAll('video')];
@@ -106,11 +141,12 @@ ipcRenderer.on('page:control',(_e,command)=>{
 });
 document.addEventListener('DOMContentLoaded',()=>{
   applyStyles(rules.styles);
+  if(rules.active){applyStyles('[data-sl-procedural]{display:none!important}');applyProcedural();}
   if(rules.active){
     if(/(^|\.)youtube\.com$/.test(location.hostname))applyStyles((rules.styles||'')+'\nytd-ad-slot-renderer,ytd-display-ad-renderer,ytd-promoted-sparkles-web-renderer,ytd-in-feed-ad-layout-renderer,.ytp-ad-overlay-container{display:none!important}');
     let scheduled=false;
     const observe=()=>{if(scheduled)return;scheduled=true;setTimeout(()=>{
-      scheduled=false;
+      scheduled=false;applyProcedural();
       const classes=new Set(),ids=[];
       for(const e of document.querySelectorAll('[class],[id]')){if(classes.size>2000)break;for(const c of e.classList)classes.add(c);if(e.id&&ids.length<2000)ids.push(e.id);}
       ipcRenderer.invoke('page:cosmetics',{classes:[...classes],ids}).then(result=>{if(result?.styles)applyStyles(result.styles);}).catch(()=>{});

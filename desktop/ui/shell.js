@@ -70,7 +70,7 @@ function openPanel(name){
   const card=el('div',{class:'status-card'});card.append(el('div',{class:'status-number'},state.shield.blocked.toLocaleString()),el('p',{},'Ad and tracker requests blocked this session'));content.append(card);
   row(content,'Filter lists',state.shield.status,button('Update now',async()=>{notice('Updating protection…');await call('shields:update');if(currentPanel==='shields')openPanel('shields');}));
   const t=active();if(t&&/^https?:/.test(t.url))row(content,'Protection for this site',t.url,toggle(t.protected,()=>call('shields:toggle'),'Protection for current site'));
-  content.append(el('p',{class:'section-note'},'Uses Ghostery’s filtering engine, EasyList-compatible lists, and YouTube-specific protection. Site changes and server-inserted ads can still affect blocking. This is independent software and does not use Brave Shields.'));
+  content.append(el('p',{class:'section-note'},'Uses the same open-source ad-blocking engine as Brave, with maintained ad, privacy and quick-fix lists. Protection refreshes every two hours. Streamlane is independent of Brave.'));
   if(state.shield.updated)content.append(el('p',{class:'section-note'},'Filters saved '+new Date(state.shield.updated).toLocaleString()));
  }
  if(name==='bookmarks'){

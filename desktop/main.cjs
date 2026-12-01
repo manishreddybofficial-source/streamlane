@@ -214,13 +214,13 @@ function returnToTab(id){
 ipcMain.handle('browser:state',event=>{if(!trusted(event))throw new Error('Untrusted sender');return snapshot();});
 ipcMain.on('page:rules',event=>{
   const t=pageTab(event);const url=event.senderFrame?.url||event.sender.getURL();
-  try{event.returnValue=t&&webURL(url)?shield.cosmetics(url):{active:false,styles:'',scripts:[]};}catch{event.returnValue={active:false,styles:'',scripts:[]};}
+  try{event.returnValue=t&&webURL(url)?shield.cosmetics(url,undefined,t.url):{active:false,styles:'',scripts:[]};}catch{event.returnValue={active:false,styles:'',scripts:[]};}
 });
 ipcMain.handle('page:cosmetics',(event,dom)=>{
   const t=pageTab(event),url=event.senderFrame?.url;
   if(!t||!webURL(url)||!Array.isArray(dom?.classes)||!Array.isArray(dom?.ids))return {};
   if(!dom.classes.every(x=>typeof x==='string')||!dom.ids.every(x=>typeof x==='string'))return {};
-  const result=shield.cosmetics(url,dom);return {styles:result.styles};
+  const result=shield.cosmetics(url,dom,t.url);return {styles:result.styles};
 });
 function receiveMedia(t,frame,data){
   if(!t||!data||typeof data!=='object')return;
@@ -343,6 +343,9 @@ app.whenReady().then(async()=>{
   await win.loadFile(shellPath);
   if(settings.restoreTabs&&settings.savedTabs.length)for(const url of settings.savedTabs.slice(0,20))createTab(webURL(url)||HOME);
   else createTab();
-  if(process.env.STREAMLANE_TEST!=='1')void shield.update();
+  if(process.env.STREAMLANE_TEST!=='1'){
+    void shield.update();
+    setInterval(()=>void shield.update(),2*60*60*1000).unref();
+  }
 }).catch(error=>{console.error(error);app.exit(1);});
 app.on('window-all-closed',()=>app.quit());

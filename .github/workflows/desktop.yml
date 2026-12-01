@@ -9,7 +9,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: desktop
@@ -18,6 +18,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - uses: actions/checkout@v4
+        with:
+          repository: gorhill/uBlock
+          ref: 44e9c60956c3ab280cb809f8b15515a3384f46d3
+          path: .vendor/ublock
+      - name: Prepare Rust compiler for Brave engine
+        run: rustup toolchain install 1.100 --profile minimal
       - name: Install desktop dependencies
         run: npm install --no-fund
       - name: Audit packaged dependencies
@@ -30,6 +37,8 @@ jobs:
         run: npm test
       - name: Bundle current filter lists
         run: npm run prepare:filters
+      - name: Real browser scriptlet and cosmetic tests
+        run: npm run test:shields
       - name: Desktop integration tests
         run: npm run test:integration
       - name: Observe live YouTube compatibility
@@ -60,4 +69,5 @@ jobs:
             desktop/home-preview.png
             desktop/package-lock.json
             desktop/youtube-smoke.json
+            desktop/shields-preview.png
           retention-days: 14

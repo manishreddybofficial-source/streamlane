@@ -1,6 +1,6 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {address,webURL,HOME,youtubeHost,mediaCommand}=require('../core.cjs');
-const {FiltersEngine,Request}=require('@ghostery/adblocker');const {fallback}=require('../shields.cjs');
+const {createEngine}=require('../filter-data.cjs');
 test('address bar handles search, hosts, local development, and empty input',()=>{
  assert.equal(address(''),HOME);assert.equal(address('example.com/a'),'https://example.com/a');
  assert.equal(address('localhost:4321/a'),'http://localhost:4321/a');
@@ -22,8 +22,8 @@ test('media commands are allowlisted and numeric values bounded',()=>{
  assert.throws(()=>mediaCommand('eval','alert(1)'));
 });
 test('offline shields block ad hosts and allow ordinary media',()=>{
- const engine=FiltersEngine.parse(fallback);
- const check=url=>engine.match(Request.fromRawDetails({url,sourceUrl:'https://www.youtube.com/',type:'script'})).match;
+ const engine=createEngine();
+ const check=url=>engine.check(url,'https://www.youtube.com/','script');
  assert.equal(check('https://googleads.g.doubleclick.net/pagead/id'),true);
  assert.equal(check('https://www.youtube.com/s/player/base.js'),false);
  assert.equal(check('https://rr1.googlevideo.com/videoplayback?id=hello'),false);
