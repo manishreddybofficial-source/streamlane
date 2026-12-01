@@ -1,0 +1,57 @@
+name: Build Streamlane Desktop
+on:
+  push:
+    branches: [codex/streamlane-desktop]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install desktop dependencies
+        run: npm install --no-fund
+      - name: Check source syntax
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path . -Include *.cjs,*.js -Recurse | Where-Object { $_.FullName -notmatch 'node_modules' } | ForEach-Object { node --check $_.FullName; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+      - name: Unit tests
+        run: npm test
+      - name: Bundle current filter lists
+        run: npm run prepare:filters
+      - name: Desktop integration tests
+        run: npm run test:integration
+      - name: Package Windows installer and portable ZIP
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Compute installer checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem release -File | Where-Object { $_.Extension -in '.exe', '.zip' } | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLower())  $($_.Name)" } | Set-Content release/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Streamlane-Windows
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.zip
+            desktop/release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Desktop-test-records
+          path: |
+            desktop/home-preview.png
+            desktop/package-lock.json
+          retention-days: 14

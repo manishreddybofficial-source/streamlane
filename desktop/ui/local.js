@@ -1,0 +1,1 @@
+const media=document.querySelector('video');const src=new URLSearchParams(location.search).get('media');if(src?.startsWith('streamlane-media://local/'))media.src=src;media.addEventListener('error',()=>document.getElementById('error').hidden=false);
