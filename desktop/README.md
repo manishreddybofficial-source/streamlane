@@ -21,7 +21,7 @@ The GitHub Pages address still serves the original video website. Browser-level 
 ## How it works
 Electron WebContentsView supplies real browser tabs. Untrusted websites run sandboxed with Node integration disabled, context isolation and web security enabled. Local UI commands verify sender identity. Camera, microphone, location and notification requests prompt before access. External/system URL schemes are not launched.
 
-The player moves the existing web contents into another native window. It keeps the video element, page login session and blob/MSE stream intact, instead of extracting or downloading the media. Embedded frames report their media through a session preload. Only the active frame receives player commands.
+The player moves the existing web contents into another native window. It keeps the video element, page login session and blob/MSE stream intact, instead of extracting or downloading the media. Main-page media is observed by an isolated preload. Embedded-frame media is inspected and controlled through ordinary page JavaScript, with no Node integration in child frames. The OS sandbox is forced on. Only the selected media frame receives player commands.
 
 Network filtering uses Ghostery's MPL-2.0 engine and its maintained ads-and-tracking lists. The installer bundles a current filter snapshot, and the app refreshes it on launch or on request. A small offline fallback is included. YouTube additionally receives document-start player-response filtering, ad element hiding and skip handling.
 
@@ -46,4 +46,4 @@ npm run dist:win
 The workflow uploads the resolved package-lock.json with its test records. Direct dependencies are version pinned. Keep Electron updated before distributing builds.
 
 ## Validation
-Unit tests cover address and protocol handling, control validation, offline ad matching, and YouTube response filtering. Windows integration tests launch the actual Electron app and exercise tab navigation, privilege isolation, blocked requests, bookmarks/history, and auto pop-out / return with a playing video. Live YouTube validation must still be performed against the user's account and region.
+Unit tests cover address and protocol handling, control validation, offline ad matching, and YouTube response filtering. Windows integration tests launch the actual Electron app and exercise tab navigation, privilege isolation, blocked requests, bookmarks/history, and auto pop-out / return with playing videos in both the main page and an iframe. Child-frame tests also check that Node globals remain unavailable. Live YouTube validation must still be performed against the user's account and region.
