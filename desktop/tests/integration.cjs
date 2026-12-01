@@ -16,11 +16,10 @@ const fixture='<!doctype html><title>Video fixture</title><style>video{width:640
   assert.equal((await state()).tabs[0].url,'streamlane://home');
   await shell.locator('#search').fill('example query');
   await shell.screenshot({path:path.join(__dirname,'../home-preview.png')});
+  const remotePromise=app.waitForEvent('window');
   await command('navigate',{url:origin});
   await shell.waitForFunction(async()=>((await window.streamlane.state()).tabs[0].title==='Browser fixture'));
-  let pages=app.windows();let remote=pages.find(p=>p.url().startsWith(origin));
-  if(!remote){await new Promise(r=>setTimeout(r,500));remote=app.windows().find(p=>p.url().startsWith(origin));}
-  assert(remote,'Remote page exposed for integration checks');
+  const remote=await remotePromise;await remote.waitForURL(origin+'/');
   assert.equal(await remote.evaluate(()=>typeof window.streamlane),'undefined');
   assert.equal(await remote.evaluate(()=>typeof require),'undefined');
   await command('bookmark');assert.equal((await state()).bookmarks.length,1);
