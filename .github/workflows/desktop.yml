@@ -1,0 +1,73 @@
+name: Build Streamlane Desktop
+on:
+  push:
+    branches: [codex/streamlane-desktop]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/checkout@v4
+        with:
+          repository: gorhill/uBlock
+          ref: 44e9c60956c3ab280cb809f8b15515a3384f46d3
+          path: .vendor/ublock
+      - name: Prepare Rust compiler for Brave engine
+        run: rustup toolchain install 1.100 --profile minimal
+      - name: Install desktop dependencies
+        run: npm install --no-fund
+      - name: Audit packaged dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Check source syntax
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path . -Include *.cjs,*.js -Recurse | Where-Object { $_.FullName -notmatch 'node_modules' } | ForEach-Object { node --check $_.FullName; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+      - name: Unit tests
+        run: npm test
+      - name: Bundle current filter lists
+        run: npm run prepare:filters
+      - name: Real browser scriptlet and cosmetic tests
+        run: npm run test:shields
+      - name: Desktop integration tests
+        run: npm run test:integration
+      - name: Observe live YouTube compatibility
+        continue-on-error: true
+        run: node tests/youtube-smoke.cjs
+      - name: Package Windows installer and portable ZIP
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Compute installer checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem release -File | Where-Object { $_.Extension -in '.exe', '.zip' } | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLower())  $($_.Name)" } | Set-Content release/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Streamlane-Windows
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.zip
+            desktop/release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Desktop-test-records
+          path: |
+            desktop/home-preview.png
+            desktop/package-lock.json
+            desktop/youtube-smoke.json
+            desktop/shields-preview.png
+          retention-days: 14

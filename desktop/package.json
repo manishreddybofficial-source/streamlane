@@ -1,0 +1,69 @@
+{
+  "name": "streamlane-browser",
+  "version": "2.1.0",
+  "description": "Streamlane desktop browser with shields and a detachable media player",
+  "author": "Streamlane",
+  "license": "MIT",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.cjs",
+    "test:integration": "node tests/integration.cjs",
+    "prepare:filters": "node scripts/prepare-filters.cjs",
+    "dist:win": "electron-builder --win nsis zip --x64 --publish never",
+    "test:shields": "node tests/shields-integration.cjs"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "adblock-rs": "0.13.6"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.1",
+    "playwright": "1.65.1"
+  },
+  "build": {
+    "appId": "com.streamlane.browser",
+    "productName": "Streamlane",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "*.cjs",
+      "ui/**/*",
+      "assets/**/*",
+      "package.json",
+      "THIRD_PARTY.md",
+      "LICENSE",
+      "filter-sources.json",
+      "!node_modules/adblock-rs/target/**/*",
+      "!node_modules/adblock-rs/js/target/**/*",
+      "!node_modules/adblock-rs/data/**/*",
+      "!node_modules/adblock-rs/fuzz/**/*",
+      "!node_modules/adblock-rs/benches/**/*"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "artifactName": "Streamlane-${version}-${arch}.${ext}",
+    "npmRebuild": false,
+    "asarUnpack": [
+      "node_modules/adblock-rs/js/*.node"
+    ]
+  }
+}
